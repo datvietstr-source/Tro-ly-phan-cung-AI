@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tro-ly-phan-cung-ai",
+  "version": "1.5.0",
+  "description": "Trợ lý phần cứng AI: public anonymous MCP tools, optional OAuth-protected private GenCAD Boardview tools and repair skills.",
+  "author": {
+    "name": "Harshad Patel / Aries Computer Solutions"
+  },
+  "keywords": [
+    "motherboard",
+    "repair",
+    "schematic",
+    "boardview",
+    "power-sequence",
+    "electronics"
+  ],
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/aries-setup/SKILL.md",
+      "interface": {
+        "displayName": "Trợ lý phần cứng AI",
+        "shortDescription": "Phân tích schematic, boardview và sửa chữa bo mạch",
+        "longDescription": "Trợ lý kỹ thuật phần cứng: phân tích nguồn, boardview, tìm điểm đo bằng đồng hồ và nghiên cứu datasheet có dẫn chứng.",
+        "developerName": "Aries Computer Solutions",
+        "category": "Productivity",
+        "capabilities": [
+          "Read"
+        ],
+        "defaultPrompt": [
+          "Phân tích schematic và boardview tôi tải lên, xác minh model và hỏi triệu chứng.",
+          "Máy không lên nguồn: chọn một phép đo bằng đồng hồ tiếp theo theo power sequence.",
+          "Tra cứu net và tọa độ linh kiện từ boardview GenCAD đã xác minh."
+        ]
+      }
+    }
+  }
+}

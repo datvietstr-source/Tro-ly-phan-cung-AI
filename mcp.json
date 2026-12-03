@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "tro-ly-phan-cung-ai-public": {
+      "type": "streamable-http",
+      "url": "https://YOUR-DOMAIN.example/mcp",
+      "authentication": "none"
+    },
+    "tro-ly-phan-cung-ai-private-optional": {
+      "type": "streamable-http",
+      "url": "https://YOUR-DOMAIN.example/private/mcp",
+      "authentication": "oauth2",
+      "note": "Only available if OAuth IdP configured; optional second connection"
+    }
+  }
+}
