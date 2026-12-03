@@ -4,6 +4,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=10000 HOST=0.0.0.0
 COPY requirements-http.txt ./
 RUN pip install --no-cache-dir -r requirements-http.txt
 COPY mcp_server ./mcp_server
-COPY tools ./tools
+COPY Tools ./tools
 EXPOSE 10000
 CMD ["sh","-c","exec uvicorn mcp_server.http_server:application --host 0.0.0.0 --port ${PORT:-10000} --workers 1"]
