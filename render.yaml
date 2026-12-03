@@ -2,7 +2,7 @@ services:
   - type: web
     name: tro-ly-phan-cung-ai-mcp
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /health
     # Public endpoint /mcp starts without OAuth variables.
     # To enable /private/mcp set ALL three in Render dashboard:
