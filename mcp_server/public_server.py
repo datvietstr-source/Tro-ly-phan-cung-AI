@@ -1,14 +1,29 @@
 """Public, zero-login MCP tools. No user/session persistence."""
-from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.public_logic import inspect_inline
 
 PUBLIC_APP = FastMCP(
     "Tro ly phan cung AI - public",
-    stateless_http=True, json_response=True,
-    instructions=("Public read-only tools; no account required. "
-                  "Boardview files are parsed in memory in a single request, not saved. "
-                  "Never invent nets, pad coordinates or voltages. "
-                  "For persistent authenticated Boardview tools connect /private/mcp.")
+    stateless_http=True,
+    json_response=True,
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[
+            "tro-ly-phan-cung-ai-mcp.onrender.com",
+            "tro-ly-phan-cung-ai-mcp.onrender.com:*",
+        ],
+        allowed_origins=[
+            "https://mcptest.io",
+            "https://chatgpt.com",
+            "https://tro-ly-phan-cung-ai-mcp.onrender.com",
+        ],
+    ),
+    instructions=(
+        "Public read-only tools; no account required. "
+        "Boardview files are parsed in memory in a single request, not saved. "
+        "Never invent nets, pad coordinates or voltages. "
+        "For persistent authenticated Boardview tools connect /private/mcp."
+    ),
 )
 
 @PUBLIC_APP.tool()
