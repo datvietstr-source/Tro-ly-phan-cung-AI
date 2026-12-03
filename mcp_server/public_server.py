@@ -1,4 +1,5 @@
 """Public, zero-login MCP tools. No user/session persistence."""
+from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.public_logic import inspect_inline
 
