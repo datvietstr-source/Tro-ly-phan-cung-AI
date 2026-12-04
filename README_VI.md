@@ -1,72 +1,37 @@
-# Trợ lý phần cứng AI – v1.5.0 (OAuth tùy chọn)
+# Trợ lý phần cứng AI — Boardview Visual v1.6 (bản thử nghiệm)
 
-**Mục tiêu:** Dùng miễn phí, không cần đăng nhập cho các công cụ công khai. Giữ khả năng OAuth khi người dùng cần thao tác với Boardview riêng tư.
+## Thay đổi
+- Giữ MCP công khai hiện có tại `/mcp`, không bắt buộc OAuth.
+- Bổ sung `boardview_formats_visual`, `boardview_inspect_visual`, `boardview_render_visual`.
+- Bổ sung **trang upload trên điện thoại**: `https://tro-ly-phan-cung-ai-mcp.onrender.com/boardview`.
+- Hỗ trợ định dạng mà thư viện ngoài Thermetery giải mã được: TVW, FZ, CAD, BRD, BRD2, BV.
+- Dựng ảnh **vị trí tâm linh kiện**, tô sáng các LINH KIỆN có chân thuộc net được hỏi.
+- Không phải ảnh chụp PCB, không phải bản đồ đồng chính xác, không khẳng định vị trí pad.
+- Không ghi file lên kho lưu trữ ứng dụng. File được ghi tạm khi parse và được xóa sau đó.
+- FZ mã hóa cần khóa hợp lệ; chế độ công khai KHÔNG nhận hoặc lưu khóa giải mã.
 
-## Hai đường kết nối độc lập
+## Cài đặt trên GitHub (quan trọng)
 
-| Endpoint | Đăng nhập | Chức năng |
-|---|---|---|
-| `https://YOUR-DOMAIN/mcp` | **Không** | `boardview_supported_formats` và `boardview_inspect_inline` (xử lý một lần, không lưu dữ liệu) |
-| `https://YOUR-DOMAIN/private/mcp` | **OAuth bắt buộc** khi được kích hoạt | 8 công cụ boardview của v1.4; tải Base64, giữ RAM tạm, tìm pin/net, phân quyền tài khoản |
+1. **Sao lưu repository GitHub hiện tại trước.**
+2. Giải nén ZIP và cập nhật các file/thư mục trong repository. Với GitHub của bạn, thư mục là `Tools` viết hoa; Dockerfile ở bản này đã khớp `COPY Tools ./tools`.
+3. `Dockerfile` xây dựng thư viện bên ngoài Thermetery trong `/opt/thermetery-boardview`.
+   Thư viện là LGPL-3.0-or-later; xem giấy phép tại repo upstream:
+   https://github.com/Thermetery-Technology-LLC/thermetery-boardview
+   BẢN NÀY chưa pin mã commit upstream; trước khi công khai rộng rãi hãy pin `THERMETERY_REF` tới commit đã kiểm tra.
+4. `requirements-http.txt` pin `mcp>=1.9,<2` để tương thích `mcp.server.fastmcp`.
+5. Render → Manual Deploy → Deploy latest commit (không cần đổi URL plugin).
+6. Thử `https://tro-ly-phan-cung-ai-mcp.onrender.com/health`, rồi `/boardview` trên điện thoại.
+7. Khi sử dụng ChatGPT, gọi `boardview_formats_visual` và chỉ dùng công cụ render nếu client MCP đã chuyển dữ liệu dưới dạng base64. **File đính kèm ChatGPT không tự động truyền sang MCP**.
+8. Với file TVW Gigabyte H310M S2V, thử tại `/boardview` trước, chọn `TOP`, nhập net `VCCGT` đúng theo file. Nếu không có net, engine sẽ báo lỗi `NET_NOT_FOUND`.
 
-Đây là **hai MCP endpoint riêng trên một máy chủ**. Để dùng cả hai trong ChatGPT, giao diện phải cho phép khai báo hai kết nối; một kết nối vào `/mcp` KHÔNG tự chuyển sang `/private/mcp`. Cách này đơn giản và không có nguy cơ mở nhầm dữ liệu private. Mô hình per-tool `noauth` + `oauth2` trong **một** endpoint có thể phát triển sau khi kiểm tra SDK/host hỗ trợ.
-
-## Công cụ công khai
-
-- `boardview_supported_formats()`: trả định dạng hỗ trợ thật.
-- `boardview_inspect_inline(filename, content_base64, operation, reference, pin, net)`:
-  - `operation`: `summary`, `component`, `pin`, hoặc `net`.
-  - Hỗ trợ **GenCAD ASCII 1.x** đã xác minh header.
-  - Chỉ nhận tối đa **2 MiB** dữ liệu gốc; 50 node đầu cho net, không giữ Boardview trong bộ nhớ sau cuộc gọi.
-  - Tạo file tạm trong quá trình phân tích và xóa trong `finally`; tránh in/log toàn bộ nội dung.
-  - **Không có bridge** tự chuyển file đính kèm ChatGPT thành Base64. Cần ứng dụng phía client hỗ trợ truyền nội dung.
-  - Nếu bản Boardview là tài liệu bí mật, **không gửi vào endpoint công khai**. Dù không lưu theo thiết kế ứng dụng, HTTPS hosting/reverse proxy vẫn có chính sách log và lưu trữ riêng.
-  - Không hỗ trợ `.FZ` mã hóa và `.BRD` nhị phân.
-
-## Bật OAuth khi cần
-
-Mặc định chạy được không cần cấu hình OAuth. Muốn bật endpoint riêng, thiết lập **đủ cả ba** biến môi trường:
-
-```
-ARIES_MCP_URL=https://YOUR-DOMAIN/private/mcp
-ARIES_OAUTH_ISSUER=https://YOUR-ISSUER
-ARIES_OAUTH_JWKS_URL=https://YOUR-JWKS-URL
-```
-
-Nếu thiếu một trong ba biến, server **từ chối khởi động**, không âm thầm bỏ qua lớp bảo vệ. Khi đủ cấu hình, endpoint `/private/mcp` dùng logic verify JWT RS256, JWKS, issuer, exact audience, expiry và scope `boardview:read` của v1.4.
-
-**Cần nhà cung cấp OAuth tương thích**, ví dụ một tenant Auth0/Keycloak/Entra được cấu hình đúng Authorization Code + PKCE, discovery và resource audience. Bạn không cần nhập credential để sử dụng các công cụ công khai.
-
-## Triển khai
-
-1. Đẩy mã nguồn lên Git repository riêng; chạy Render Blueprint (`render.yaml`) hoặc Dockerfile.
-2. Chưa có OAuth: chỉ cấu hình `/mcp`, bỏ trống tất cả 3 biến `ARIES_*`.
-3. Kiểm tra `/health` có `"private_mcp": "disabled"`.
-4. Nếu muốn riêng tư, cấu hình 3 biến và triển khai lại; kiểm tra `private_mcp` xuất hiện, unauthenticated private tools nhận 401.
-5. Kiểm tra `/private/mcp` chỉ xác thực token hợp lệ, sai `aud`, `scope` hay `issuer` đều bị từ chối.
-6. Dùng MCP Inspector để kiểm tra luồng đăng nhập OAuth với nhà cung cấp thật trước khi liên kết ChatGPT.
-
-### Chạy cục bộ
-
-```
-python -m pip install -r requirements-http.txt
-uvicorn mcp_server.http_server:application --host 127.0.0.1 --port 8000
-```
-
-Docker/Render cần HTTPS proxy. Kết nối công khai: `https://YOUR-DOMAIN/mcp`.
-Kết nối OAuth tùy chọn: `https://YOUR-DOMAIN/private/mcp`.
-`mcp.json` là mẫu cấu hình, URL vẫn là placeholder.
-
-## Cảnh báo trước production
-
-- Mã đã kiểm tra tĩnh và unit test; **chưa chạy end-to-end với ChatGPT hoặc nhà cung cấp OAuth**.
-- Tính năng công khai cần bổ sung **rate limiting, giới hạn tài nguyên CPU/RAM, kiểm tra file độc hại, giám sát lạm dụng, logging tối thiểu** trước khi mở rộng.
-- `MAX_BOARDS=3` cache RAM của private endpoint; mất dữ liệu khi restart.
-- Metadata OAuth tại well-known path và đường dẫn sau reverse proxy phải thử thực tế; không coi token-check test là chứng nhận OAuth production.
-- Chưa có cơ chế tự chuyển file ChatGPT sang MCP và chưa giải mã `.FZ` hay `.BRD`.
-- Gói này **không tự triển khai hosting** hoặc tự cài vào tài khoản ChatGPT.
-
-## Cơ sở kỹ thuật
-- https://developers.openai.com/plugins/build/auth
-- https://developers.openai.com/api/docs/guides/custom-mcp-server
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/
+## Lưu ý kỹ thuật và bảo mật
+- Bản này đã kiểm thử cú pháp và renderer với dữ liệu giả lập. **Chưa được thử trên file TVW/FZ thực tế của người dùng hoặc Render**.
+- Parser TVW/FZ do dự án Thermetery phát triển; các biến thể và file mã hóa có thể không đọc được.
+- Renderer không dùng topology của đường đồng; chỉ hiển thị vị trí tâm linh kiện được kết nối theo bảng net. Không dùng ảnh để nhận định vị trí đầu chân.
+- Không upload file thuộc quyền sở hữu khách hàng lên server công khai nếu chưa được họ cho phép.
+- `/boardview` là form upload không cần OAuth. Trước khi dùng công khai cần thêm rate limiting, kiểm soát abuse, chính sách lưu log.
+- Một số bộ kiểm duyệt/plugin cần xem lại quyền công cụ sau khi MCP đổi schema. Có thể cần refresh/update connector.
+- Mặc định bản render chỉ giữ file tạm trong thời gian parse, nhưng trình duyệt, CDN và cơ sở hạ tầng hosting có thể có log theo chính sách riêng.
+- Dữ liệu được giới hạn 4 MiB, ảnh xuất tối đa 1024px cho chiều ngang.
+- Mặt BOTTOM được phản chiếu để mô phỏng góc nhìn khi lật bo; tọa độ vẫn là tọa độ gốc của nguồn.
+- Nếu cần hiển thị boardview tương tác chuẩn footprint/pad/copper, lựa chọn riêng là BoardRipper.
