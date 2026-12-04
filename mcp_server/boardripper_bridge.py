@@ -1,7 +1,7 @@
 """Ephemeral, opt-in BoardRipper selection relay.
 
 Unauthenticated MCP readers must present the unguessable per-session pairing token.
-No TVW/FZ files, images or schematic contents are transmitted or stored.
+Board metadata and selected pin only; no TVW/FZ files, images or schematics.
 Single-process ephemeral memory. Not a multi-user persistent database.
 """
 import json
@@ -15,6 +15,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 TTL_SECONDS = 600
+_BOARD_ID = re.compile(r"^[1-9][0-9]{0,11}:(?:0|[1-9][0-9]{0,5})$")
+_BOARD_FIELD = re.compile(r"^[^\x00-\x1f\x7f]{1,240}$")
 MAX_SESSIONS = 100
 MAX_BODY = 2048
 MAX_CALLS_PER_MINUTE = 30
@@ -88,10 +90,10 @@ async def bridge_create_session(request: Request):
     if not _rate_ok(request):
         return _fail("RATE_LIMIT", 429, origin)
     token = secrets.token_urlsafe(32)
-    _sessions[token] = {"created": time.monotonic(), "selection": None}
+    _sessions[token] = {"created": time.monotonic(), "selection": None, "board_aware": False, "board": None}
     _prune()
     return JSONResponse({"status": "OK", "session_token": token,
-                         "expires_seconds": TTL_SECONDS},
+                         "expires_seconds": TTL_SECONDS, "board_context": True},
                         headers=_headers(origin))
 
 def validate_selection(value):
@@ -115,6 +117,22 @@ def validate_selection(value):
     out["confidence"] = "viewer selection only; schematic not cross-verified"
     return out
 
+def validate_board(value):
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != {"id", "file_name", "revision"}:
+        raise ValueError("INVALID_BOARD")
+    board_id, name, revision = (value[key] for key in ("id", "file_name", "revision"))
+    if not isinstance(board_id, str) or not _BOARD_ID.fullmatch(board_id):
+        raise ValueError("INVALID_BOARD_ID")
+    if not isinstance(name, str) or not _BOARD_FIELD.fullmatch(name):
+        raise ValueError("INVALID_BOARD_FILENAME")
+    if revision is not None and (
+        not isinstance(revision, str) or not _BOARD_FIELD.fullmatch(revision)
+    ):
+        raise ValueError("INVALID_BOARD_REVISION")
+    return {"id": board_id, "file_name": name, "revision": revision}
+
 async def bridge_publish_selection(request: Request):
     origin = _check_origin(request)
     if origin is None:
@@ -132,12 +150,23 @@ async def bridge_publish_selection(request: Request):
         token = obj["session_token"]
         if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
             return _fail("INVALID_SESSION", 400, origin)
-        data = validate_selection(obj["selection"])
+        has_board = "board" in obj
+        board = validate_board(obj["board"]) if has_board else None
+        selection = obj["selection"]
+        data = None if has_board and selection is None else validate_selection(selection)
+        if has_board and board is None and data is not None:
+            raise ValueError("BOARD_REQUIRED")
     except (ValueError, KeyError, TypeError, UnicodeDecodeError):
         return _fail("INVALID_RECORD", 400, origin)
     session = _sessions.get(token)
     if session is None:
         return _fail("SESSION_EXPIRED_OR_NOT_FOUND", 404, origin)
+    if session["board_aware"] and not has_board:
+        return _fail("BOARD_CONTEXT_REQUIRED", 400, origin)
+    if has_board:
+        session["board_aware"] = True
+        session["board"] = board
+    # Publish snapshot atomically, even if the new board has no selected pin.
     session["selection"] = data
     return JSONResponse({"status": "OK", "received": True}, headers=_headers(origin))
 
@@ -149,9 +178,12 @@ def read_bridge_selection(session_token: str, consume: bool = True) -> dict:
     session = _sessions.get(session_token)
     if session is None:
         return {"status": "ERROR", "reason": "SESSION_EXPIRED_OR_NOT_FOUND"}
+    context = {}
+    if session["board_aware"]:
+        context["board"] = dict(session["board"]) if session["board"] is not None else None
     if session["selection"] is None:
-        return {"status": "WAITING_FOR_SELECTION"}
+        return {"status": "WAITING_FOR_SELECTION", **context}
     record = dict(session["selection"])
     if consume:
         session["selection"] = None
-    return {"status": "OK", "selection": record}
+    return {"status": "OK", "selection": record, **context}

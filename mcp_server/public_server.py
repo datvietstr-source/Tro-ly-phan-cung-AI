@@ -83,7 +83,10 @@ def boardview_render_visual(filename: str, content_base64: str, net: str = "",
         
 @PUBLIC_APP.tool()
 def boardripper_read_selected_pin(session_token: str) -> dict:
-    """Read selected BoardRipper component, pin and net."""
+    """Read selected BoardRipper component, pin and net.
+    When available, board is the active file identity for this session (even if
+    no pin is selected); only a parser-provided revision label is reported.
+    """
     return read_bridge_selection(session_token, consume=True)
 # >>> ARIES BOARDVIEW v2.5 BEGIN (append once in public_server.py)
 from pathlib import Path as _AriesPath
