@@ -1,7 +1,8 @@
 """Ephemeral, opt-in BoardRipper selection relay.
 
 Unauthenticated MCP readers must present the unguessable per-session pairing token.
-Board metadata and selected pin only; no TVW/FZ files, images or schematics.
+Board metadata, selected pins, and an optional consented net index in RAM.
+No TVW/FZ byte files, coordinates, images or schematics are transferred.
 Single-process ephemeral memory. Not a multi-user persistent database.
 """
 import json
@@ -96,7 +97,8 @@ async def bridge_create_session(request: Request):
     _sessions[token] = {"created": time.monotonic(), "selection": None, "board_aware": False, "board": None}
     _prune()
     return JSONResponse({"status": "OK", "session_token": token,
-                         "expires_seconds": TTL_SECONDS, "board_context": True, "measurement_links": True},
+                         "expires_seconds": TTL_SECONDS, "board_context": True, "measurement_links": True,
+                         "net_index": True},
                         headers=_headers(origin))
 
 def validate_selection(value):
@@ -174,6 +176,9 @@ async def bridge_publish_selection(request: Request):
     if session["board_aware"] and not has_board:
         return _fail("BOARD_CONTEXT_REQUIRED", 400, origin)
     if has_board:
+        previous_fingerprint = (session["board"] or {}).get("fingerprint")
+        if previous_fingerprint != (board or {}).get("fingerprint"):
+            session.pop("net_index", None)
         session["board_aware"] = True
         session["board"] = board
     # Publish snapshot atomically, even if the new board has no selected pin.
@@ -193,6 +198,7 @@ def read_bridge_selection(session_token: str, consume: bool = True) -> dict:
         current = session["board"]
         context["board"] = dict(current) if current is not None else None
         if current and current.get("fingerprint"):
+            context["net_index_ready"] = bool(session.get("net_index"))
             # Available even on the previous MCP tool schema and without a selected pin.
             context["measurement_link_base"] = _measurement_link_base(current)
     if session["selection"] is None:

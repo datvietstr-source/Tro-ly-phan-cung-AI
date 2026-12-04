@@ -17,6 +17,7 @@ bridge_create_session,
 bridge_publish_selection
 )
 from mcp_server.boardview_handoff import deliver_boardview
+from mcp_server.boardripper_net_index import bridge_publish_net_index
 keys = ("ARIES_MCP_URL", "ARIES_OAUTH_ISSUER", "ARIES_OAUTH_JWKS_URL")
 present = [bool(os.getenv(k)) for k in keys]
 if any(present) and not all(present):
@@ -104,6 +105,8 @@ routes = [
     Route("/bridge/session", bridge_create_session, methods=["POST"]),
     Route("/bridge/selection", bridge_preflight, methods=["OPTIONS"]),
     Route("/bridge/selection", bridge_publish_selection, methods=["POST"]),
+    Route("/bridge/net-index", bridge_preflight, methods=["OPTIONS"]),
+    Route("/bridge/net-index", bridge_publish_net_index, methods=["POST"]),
   Route("/bridge/boardview/{token}", deliver_boardview, methods=["GET"]),
 ]
 if PRIVATE_APP is not None:

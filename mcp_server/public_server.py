@@ -4,6 +4,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.public_logic import inspect_inline
 from mcp_server.visual_engine import inspect as inspect_visual, render as render_visual
 from mcp_server.boardripper_bridge import measurement_link, read_bridge_selection
+from mcp_server.boardripper_net_index import lookup_board_net
 PUBLIC_APP = FastMCP(
     "Tro ly phan cung AI - public",
     stateless_http=True, json_response=True,
@@ -64,7 +65,12 @@ def boardview_formats_visual() -> dict:
 @PUBLIC_APP.tool()
 def boardview_inspect_visual(filename: str, content_base64: str,
                              net: str = "", reference: str = "") -> dict:
-    """Read TVW/FZ/GenCAD with available upstream parser; inspect exact net membership or component center."""
+    """Read TVW/FZ/GenCAD file bytes, or query the paired BoardRipper viewer.
+    Paired mode: filename="aries-paired-board", content_base64=Aries Bridge session token
+    (already Base64url); net or reference names the query. Do not paste the secret in replies.
+    """
+    if filename == "aries-paired-board":
+        return lookup_board_net(content_base64, net=net, reference=reference)
     try:
         return inspect_visual(filename, content_base64, net=net, reference=reference)
     except Exception as exc:
@@ -98,6 +104,15 @@ def boardripper_open_measurement_link(session_token: str, net: str = "",
     the target exists and does not send any board contents to the MCP server.
     """
     return measurement_link(session_token, net=net, reference=reference, pin=pin)
+
+@PUBLIC_APP.tool()
+def boardripper_query_board(session_token: str, net: str = "", reference: str = "",
+                           pin: str = "") -> dict:
+    """Query exact net/member pins already decoded by the paired BoardRipper browser.
+    First click Đồng bộ net/chân in that viewer. If a suitable verified pad exists,
+    return its original pin, side and a board-bound focus URL. No schematic inference.
+    """
+    return lookup_board_net(session_token, net=net, reference=reference, pin=pin)
 
 # >>> ARIES BOARDVIEW v2.5 BEGIN (append once in public_server.py)
 from pathlib import Path as _AriesPath
