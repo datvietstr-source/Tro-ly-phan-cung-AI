@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trợ lý phần cứng AI – Chọn Boardview</title>
+<style>
+:root{font-family:system-ui,sans-serif;color-scheme:light dark}
+body{margin:0;padding:18px;max-width:620px}
+h2{margin:0 0 8px}p{line-height:1.4}
+button,a.action{display:inline-block;background:#087ad1;color:white;border:0;border-radius:10px;
+ padding:12px 14px;margin:6px 3px 6px 0;font:inherit;text-decoration:none}
+button:disabled{opacity:.5}input[type=file]{max-width:100%}
+#status{white-space:pre-wrap;word-break:break-word} .muted{opacity:.8;font-size:13px}
+</style></head><body>
+<h2>Chọn hoặc đổi Boardview</h2>
+<p>Chọn file từ thiết bị hoặc từ thư viện ChatGPT để mở trong BoardRipper Lite.</p>
+<button id="library">Chọn file đã có trong ChatGPT</button>
+<label><strong>Chọn từ điện thoại:</strong><input id="local" type="file" accept=".tvw,.fz,.brd,.cad,.bdv,.bv,.brd2,application/octet-stream"></label>
+<p id="name">Chưa chọn file</p>
+<label><input id="allow" type="checkbox"> Tôi đồng ý chuyển file đã chọn lên server MCP Render để tạo liên kết dùng một lần (tự hết hạn sau 5 phút).</label>
+<div><button id="send" disabled>Tạo liên kết mở Boardview</button></div>
+<div id="status" role="status"></div>
+<div id="link"></div>
+<p class="muted">Tối đa 3 MiB. Dữ liệu được chuyển lên MCP Server và giữ tạm trong RAM, không đưa lên GitHub. Nếu ChatGPT không hỗ trợ chọn file, hãy mở BoardRipper thủ công. File TVW/FZ vẫn được giải mã bởi chính BoardRipper.</p>
+<script>
+const $=id=>document.getElementById(id);
+let chosenFile=null;
+const supported=/\.(tvw|fz|brd|cad|bdv|bv|brd2)$/i;
+const host=window.openai;
+const setStatus=s=>$('status').textContent=s;
+function selected(f){chosenFile=f;$('name').textContent=f?.name?`${f.name} (${f.size} bytes)`:'Chưa chọn file';$('send').disabled=!f}
+$('local').addEventListener('change',e=>selected(e.target.files?.[0]||null));
+$('library').onclick=async()=>{
+  try{
+    if(!host?.selectFiles || !host?.getFileDownloadUrl){setStatus('Chức năng chọn từ thư viện không khả dụng. Hãy chọn file trực tiếp.');return}
+    const files=await host.selectFiles();
+    if(!files?.length)return;
+    const item=files[0];
+    const {downloadUrl}=await host.getFileDownloadUrl({fileId:item.fileId});
+    const response=await fetch(downloadUrl,{credentials:'omit'});
+    if(!response.ok)throw new Error('Không thể tải dữ liệu file được chọn.');
+    const b=await response.blob();
+    selected(new File([b], item.fileName || 'boardview.tvw'));
+  }catch(e){setStatus('Chọn file ChatGPT thất bại: '+String(e.message||e));}
+}
+function toBase64(buffer){
+  let binary='',a=new Uint8Array(buffer);
+  for(let i=0;i<a.length;i+=8192)binary+=String.fromCharCode(...a.subarray(i,i+8192));
+  return btoa(binary);
+}
+$('send').onclick=async()=>{
+  if(!chosenFile)return;
+  if(!$('allow').checked){setStatus('Bạn cần xác nhận trước khi chuyển dữ liệu.');return}
+  if(!supported.test(chosenFile.name)){setStatus('Định dạng chưa được cho phép.');return}
+  if(chosenFile.size>3*1024*1024){setStatus('File lớn hơn 3 MiB.');return}
+  if(!host?.callTool){setStatus('Giao diện ChatGPT hiện tại không hỗ trợ gọi MCP tool.');return}
+  $('send').disabled=true;setStatus('Đang chuyển file tạm thời...');
+  try{
+    const data=toBase64(await chosenFile.arrayBuffer());
+    const result=await host.callTool('boardview_stage_file', {
+      filename:chosenFile.name, content_base64:data, confirmed:true
+    });
+    const val=result?.structuredContent || result?.content?.find?.(x=>x.type==='text')?.text;
+    const parsed=typeof val==='string'?JSON.parse(val):val;
+    if(parsed?.status!=='READY' || !parsed?.open_url)throw new Error(JSON.stringify(parsed||result).slice(0,300));
+    setStatus('Sẵn sàng. Nhấn nút để mở BoardRipper và đọc file đã chọn.');
+    const a=document.createElement('a');
+    a.className='action'; a.textContent='Mở Boardview đã chọn';
+    a.href=parsed.open_url; a.target='_blank'; a.rel='noopener noreferrer';
+    $('link').replaceChildren(a);
+  }catch(e){setStatus('Không thể chuyển file: '+String(e.message||e));}
+  finally{$('send').disabled=false}
+}
+</script></body></html>
