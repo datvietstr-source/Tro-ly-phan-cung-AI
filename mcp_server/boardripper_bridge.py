@@ -10,6 +10,7 @@ import re
 import secrets
 import time
 from collections import OrderedDict
+from urllib.parse import quote, urlencode
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -30,6 +31,8 @@ _ALLOWED_ORIGINS = {
 }
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _VALUE_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,100}$")
+_FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
+_VIEWER = "https://datvietstr-source.github.io/BoardRipper-aries-bridge/"
 _VALID_SIDES = {"TOP", "BOTTOM", "UNKNOWN"}
 _sessions = OrderedDict()
 _rate = {}
@@ -93,7 +96,7 @@ async def bridge_create_session(request: Request):
     _sessions[token] = {"created": time.monotonic(), "selection": None, "board_aware": False, "board": None}
     _prune()
     return JSONResponse({"status": "OK", "session_token": token,
-                         "expires_seconds": TTL_SECONDS, "board_context": True},
+                         "expires_seconds": TTL_SECONDS, "board_context": True, "measurement_links": True},
                         headers=_headers(origin))
 
 def validate_selection(value):
@@ -120,7 +123,8 @@ def validate_selection(value):
 def validate_board(value):
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) != {"id", "file_name", "revision"}:
+    required_keys = {"id", "file_name", "revision"}
+    if not isinstance(value, dict) or not required_keys <= set(value) <= required_keys | {"fingerprint"}:
         raise ValueError("INVALID_BOARD")
     board_id, name, revision = (value[key] for key in ("id", "file_name", "revision"))
     if not isinstance(board_id, str) or not _BOARD_ID.fullmatch(board_id):
@@ -131,7 +135,13 @@ def validate_board(value):
         not isinstance(revision, str) or not _BOARD_FIELD.fullmatch(revision)
     ):
         raise ValueError("INVALID_BOARD_REVISION")
-    return {"id": board_id, "file_name": name, "revision": revision}
+    out = {"id": board_id, "file_name": name, "revision": revision}
+    if "fingerprint" in value:
+        fingerprint = value["fingerprint"]
+        if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
+            raise ValueError("INVALID_BOARD_FINGERPRINT")
+        out["fingerprint"] = fingerprint
+    return out
 
 async def bridge_publish_selection(request: Request):
     origin = _check_origin(request)
@@ -180,10 +190,47 @@ def read_bridge_selection(session_token: str, consume: bool = True) -> dict:
         return {"status": "ERROR", "reason": "SESSION_EXPIRED_OR_NOT_FOUND"}
     context = {}
     if session["board_aware"]:
-        context["board"] = dict(session["board"]) if session["board"] is not None else None
+        current = session["board"]
+        context["board"] = dict(current) if current is not None else None
+        if current and current.get("fingerprint"):
+            # Available even on the previous MCP tool schema and without a selected pin.
+            context["measurement_link_base"] = _measurement_link_base(current)
     if session["selection"] is None:
         return {"status": "WAITING_FOR_SELECTION", **context}
     record = dict(session["selection"])
     if consume:
         session["selection"] = None
     return {"status": "OK", "selection": record, **context}
+
+
+def _measurement_link_base(board):
+    query = urlencode({"aries_measure": "1", "board_sig": board["fingerprint"],
+                       "board_file": board["file_name"]}, quote_via=quote)
+    return _VIEWER + "#" + query
+
+def measurement_link(session_token: str, net: str = "", reference: str = "", pin: str = "") -> dict:
+    """Build a board-scoped link without claiming the point exists before local verification."""
+    selector = {}
+    for key, value in (("net", net), ("ref", reference), ("pin", pin)):
+        if not isinstance(value, str) or (value and not _VALUE_RE.fullmatch(value.strip())):
+            return {"status": "ERROR", "reason": "INVALID_TARGET"}
+        if value:
+            selector[key] = value.strip()
+    if ("ref" in selector) != ("pin" in selector) or not ("net" in selector or "ref" in selector):
+        return {"status": "ERROR", "reason": "EXPECTED_NET_OR_REFERENCE_AND_PIN"}
+
+    result = read_bridge_selection(session_token, consume=False)
+    if result["status"] == "ERROR":
+        return result
+    link_base = result.get("measurement_link_base")
+    if not link_base:
+        return {"status": "ERROR", "reason": "NO_VERIFIED_BOARD_CONTEXT",
+                "hint": "Open the correct board in the updated viewer and reconnect Aries Bridge."}
+    board = result["board"]
+    return {
+        "status": "OPEN_TO_VERIFY",
+        "url": link_base + "&" + urlencode(selector, quote_via=quote),
+        "board": {"file_name": board["file_name"], "revision": board["revision"]},
+        "target": selector,
+        "verification": "The viewer must match the board and resolve the exact local target before highlighting.",
+    }

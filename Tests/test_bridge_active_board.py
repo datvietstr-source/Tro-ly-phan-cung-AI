@@ -66,6 +66,40 @@ class BridgeBoardTest(unittest.TestCase):
         self.assertEqual(self.publish(selection=PIN).status_code, 400)
         self.assertEqual(self.read()["board"], A)
 
+    def test_link_from_paired_board_without_selected_pin(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        signature = "b" * 64
+        special_board = {**B, "file_name": "Bo thử & #1.fz", "fingerprint": signature}
+        self.assertEqual(self.publish(board=special_board, selection=None).status_code, 200)
+        read = self.read()
+        self.assertEqual(read["status"], "WAITING_FOR_SELECTION")
+        self.assertTrue(read["measurement_link_base"])
+        result = bridge.measurement_link(self.token, "PCH_PWROK", "U12", "D5")
+        self.assertEqual(result["status"], "OPEN_TO_VERIFY")
+        self.assertNotIn(self.token, result["url"])
+        url = urlsplit(result["url"])
+        self.assertEqual(url.hostname, "datvietstr-source.github.io")
+        self.assertEqual(url.query, "")
+        self.assertEqual(parse_qs(url.fragment), {
+            "aries_measure": ["1"], "board_sig": [signature], "board_file": ["Bo thử & #1.fz"],
+            "net": ["PCH_PWROK"], "ref": ["U12"], "pin": ["D5"],
+        })
+
+    def test_link_changes_binding_with_the_board(self):
+        self.publish(board={**A, "fingerprint": "a" * 64}, selection=PIN)
+        self.publish(board={**B, "fingerprint": "b" * 64}, selection=None)
+        result = bridge.measurement_link(self.token, "PCH_PWROK")
+        self.assertIn("b" * 64, result["url"])
+        self.assertNotIn("a" * 64, result["url"])
+        self.assertEqual(self.read()["status"], "WAITING_FOR_SELECTION")
+
+    def test_missing_fingerprint_half_pin_and_invalid_signature_fail(self):
+        self.publish(board=A, selection=None)
+        self.assertEqual(bridge.measurement_link(self.token, "PCH_PWROK")["reason"], "NO_VERIFIED_BOARD_CONTEXT")
+        self.assertEqual(bridge.measurement_link(self.token, reference="U12")["reason"], "EXPECTED_NET_OR_REFERENCE_AND_PIN")
+        self.assertEqual(self.publish(board={**A, "fingerprint": "not-a-digest"}, selection=None).status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()
