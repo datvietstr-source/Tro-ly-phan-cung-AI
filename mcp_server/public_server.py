@@ -85,3 +85,33 @@ def boardview_render_visual(filename: str, content_base64: str, net: str = "",
 def boardripper_read_selected_pin(session_token: str) -> dict:
     """Read selected BoardRipper component, pin and net."""
     return read_bridge_selection(session_token, consume=True)
+# >>> ARIES BOARDVIEW v2.5 BEGIN (append once in public_server.py)
+from pathlib import Path as _AriesPath
+from mcp_server.boardview_handoff import stage_boardview as _aries_stage_boardview
+_ARIES_PICKER_URI = "ui://aries/boardview-picker.html"
+
+@PUBLIC_APP.resource(
+    _ARIES_PICKER_URI,
+    mime_type="text/html;profile=mcp-app",
+)
+def aries_boardview_picker_resource() -> str:
+    """Inline MCP App for choosing a Boardview file in ChatGPT."""
+    return _AriesPath(__file__).with_name("boardview_picker.html").read_text(encoding="utf-8")
+
+@PUBLIC_APP.tool(meta={"ui": {"resourceUri": _ARIES_PICKER_URI}})
+def boardview_choose_or_change() -> dict:
+    """Show Boardview picker in ChatGPT when user asks to open, change or upload a Boardview.
+    ChatGPT file library selection depends on client support. The viewer is BoardRipper Lite.
+    """
+    return {"status": "PICKER_READY",
+            "instructions": "Use the attached MCP App to choose a TVW/FZ/CAD/BRD file. "
+                            "The user must confirm temporary transfer before staging.",
+            "fallback_url": "https://datvietstr-source.github.io/BoardRipper-aries-bridge/"}
+
+@PUBLIC_APP.tool()
+def boardview_stage_file(filename: str, content_base64: str, confirmed: bool = False) -> dict:
+    """Internal UI handoff. Stage up to 3 MiB after user confirmation, return single-use BoardRipper link.
+    Do not call without explicit user consent; never stage sensitive customer files without permission.
+    """
+    return _aries_stage_boardview(filename, content_base64, confirmed)
+# <<< ARIES BOARDVIEW v2.5 END
