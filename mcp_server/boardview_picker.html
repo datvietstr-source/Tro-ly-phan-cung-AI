@@ -1,72 +1,237 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trợ lý phần cứng AI – Chọn Boardview</title>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aries Schematic AI | Chọn Boardview</title>
 <style>
-:root{font-family:system-ui,sans-serif;color-scheme:light dark}
-body{margin:0;padding:18px;max-width:620px}
-h2{margin:0 0 8px}p{line-height:1.4}
-button,a.action{display:inline-block;background:#087ad1;color:white;border:0;border-radius:10px;
- padding:12px 14px;margin:6px 3px 6px 0;font:inherit;text-decoration:none}
-button:disabled{opacity:.5}input[type=file]{max-width:100%}
-#status{white-space:pre-wrap;word-break:break-word} .muted{opacity:.8;font-size:13px}
-</style></head><body>
-<h2>Chọn hoặc đổi Boardview</h2>
-<p>Chọn file từ thiết bị hoặc từ thư viện ChatGPT để mở trong BoardRipper Lite.</p>
-<button id="library">Chọn file đã có trong ChatGPT</button>
-<label><strong>Chọn từ điện thoại:</strong><input id="local" type="file" accept=".tvw,.fz,.brd,.cad,.bdv,.bv,.brd2,application/octet-stream"></label>
-<p id="name">Chưa chọn file</p>
-<label><input id="allow" type="checkbox"> Tôi đồng ý chuyển file đã chọn lên server MCP Render để tạo liên kết dùng một lần (tự hết hạn sau 5 phút).</label>
-<div><button id="send" disabled>Tạo liên kết mở Boardview</button></div>
-<div id="status" role="status"></div>
-<div id="link"></div>
-<p class="muted">Tối đa 3 MiB. Dữ liệu được chuyển lên MCP Server và giữ tạm trong RAM, không đưa lên GitHub. Nếu ChatGPT không hỗ trợ chọn file, hãy mở BoardRipper thủ công. File TVW/FZ vẫn được giải mã bởi chính BoardRipper.</p>
+  :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px; max-width: 680px; }
+  h2 { margin: 0 0 8px; font-size: 20px; }
+  p { line-height: 1.5; }
+  .panel { border: 1px solid #8886; border-radius: 14px; padding: 15px; }
+  .small { font-size: 13px; opacity: .84; }
+  .file-label { display: block; margin: 12px 0; }
+  input[type=file] { max-width: 100%; margin-top: 8px; }
+  .agree { display: flex; align-items: flex-start; gap: 9px; margin: 14px 0; }
+  .agree input { margin-top: 5px; }
+  button, a.action { display: inline-block; border: 0; border-radius: 10px; padding: 11px 14px;
+    margin: 6px 7px 6px 0; font: inherit; text-decoration: none; cursor: pointer;
+    background: #1268b3; color: white; }
+  button.secondary { background: #515d69; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #name, #status { overflow-wrap: anywhere; white-space: pre-wrap; }
+  #status { min-height: 26px; margin-top: 9px; }
+  #link { margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="panel">
+  <h2>Aries Schematic AI — Đổi Boardview</h2>
+  <p>Chọn file bo mạch mới để mở trong BoardRipper Lite.</p>
+
+  <label class="file-label">
+    <strong>Chọn file từ máy tính / điện thoại</strong><br>
+    <input id="local" type="file" accept=".tvw,.fz,.brd,.cad,.bdv,.bv,.brd2">
+  </label>
+  <button id="library" class="secondary" type="button">Chọn từ thư viện ChatGPT</button>
+  <p id="name" class="small">Chưa chọn file</p>
+
+  <label class="agree">
+    <input id="allow" type="checkbox">
+    <span>Tôi đồng ý chuyển file đã chọn lên MCP Server Render để tạo liên kết một lần.
+      Liên kết hết hạn sau khoảng 5 phút.</span>
+  </label>
+  <button id="send" type="button" disabled>Chuyển file và mở Boardview</button>
+  <div id="status" role="status" aria-live="polite">Đang kết nối giao diện MCP App…</div>
+  <div id="link"></div>
+
+  <p class="small">Định dạng: TVW, FZ, BRD, CAD, BDV, BV, BRD2; tối đa 3 MiB.
+    File được giữ tạm trong RAM của Render; không lưu lên GitHub.
+    Không gửi file chứa thông tin bí mật nếu bạn chưa đồng ý.</p>
+</div>
+
 <script>
-const $=id=>document.getElementById(id);
-let chosenFile=null;
-const supported=/\.(tvw|fz|brd|cad|bdv|bv|brd2)$/i;
-const host=window.openai;
-const setStatus=s=>$('status').textContent=s;
-function selected(f){chosenFile=f;$('name').textContent=f?.name?`${f.name} (${f.size} bytes)`:'Chưa chọn file';$('send').disabled=!f}
-$('local').addEventListener('change',e=>selected(e.target.files?.[0]||null));
-$('library').onclick=async()=>{
-  try{
-    if(!host?.selectFiles || !host?.getFileDownloadUrl){setStatus('Chức năng chọn từ thư viện không khả dụng. Hãy chọn file trực tiếp.');return}
-    const files=await host.selectFiles();
-    if(!files?.length)return;
-    const item=files[0];
-    const {downloadUrl}=await host.getFileDownloadUrl({fileId:item.fileId});
-    const response=await fetch(downloadUrl,{credentials:'omit'});
-    if(!response.ok)throw new Error('Không thể tải dữ liệu file được chọn.');
-    const b=await response.blob();
-    selected(new File([b], item.fileName || 'boardview.tvw'));
-  }catch(e){setStatus('Chọn file ChatGPT thất bại: '+String(e.message||e));}
-}
-function toBase64(buffer){
-  let binary='',a=new Uint8Array(buffer);
-  for(let i=0;i<a.length;i+=8192)binary+=String.fromCharCode(...a.subarray(i,i+8192));
-  return btoa(binary);
-}
-$('send').onclick=async()=>{
-  if(!chosenFile)return;
-  if(!$('allow').checked){setStatus('Bạn cần xác nhận trước khi chuyển dữ liệu.');return}
-  if(!supported.test(chosenFile.name)){setStatus('Định dạng chưa được cho phép.');return}
-  if(chosenFile.size>3*1024*1024){setStatus('File lớn hơn 3 MiB.');return}
-  if(!host?.callTool){setStatus('Giao diện ChatGPT hiện tại không hỗ trợ gọi MCP tool.');return}
-  $('send').disabled=true;setStatus('Đang chuyển file tạm thời...');
-  try{
-    const data=toBase64(await chosenFile.arrayBuffer());
-    const result=await host.callTool('boardview_stage_file', {
-      filename:chosenFile.name, content_base64:data, confirmed:true
+(function () {
+  "use strict";
+  // Self-contained MCP Apps JSON-RPC transport (no npm, no CDN, no external JS).
+  // Standard handshake: ui/initialize -> ui/notifications/initialized.
+  const $ = (id) => document.getElementById(id);
+  const parentWindow = window.parent;
+  const host = window.openai;
+  const supported = /\.(tvw|fz|brd|cad|bdv|bv|brd2)$/i;
+  const maxBytes = 3 * 1024 * 1024;
+  let nextId = 10;
+  let initialized = false;
+  let chosenFile = null;
+  const pending = new Map();
+
+  function setStatus(message) { $("status").textContent = message; }
+  function post(message) { parentWindow.postMessage({jsonrpc: "2.0", ...message}, "*"); }
+
+  function request(method, params, timeoutMs = 60000) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("MCP không phản hồi yêu cầu " + method));
+      }, timeoutMs);
+      pending.set(id, {resolve, reject, timer});
+      post({id, method, params});
     });
-    const val=result?.structuredContent || result?.content?.find?.(x=>x.type==='text')?.text;
-    const parsed=typeof val==='string'?JSON.parse(val):val;
-    if(parsed?.status!=='READY' || !parsed?.open_url)throw new Error(JSON.stringify(parsed||result).slice(0,300));
-    setStatus('Sẵn sàng. Nhấn nút để mở BoardRipper và đọc file đã chọn.');
-    const a=document.createElement('a');
-    a.className='action'; a.textContent='Mở Boardview đã chọn';
-    a.href=parsed.open_url; a.target='_blank'; a.rel='noopener noreferrer';
-    $('link').replaceChildren(a);
-  }catch(e){setStatus('Không thể chuyển file: '+String(e.message||e));}
-  finally{$('send').disabled=false}
-}
-</script></body></html>
+  }
+
+  function updateButton() {
+    $("send").disabled = !initialized || !chosenFile || !$("allow").checked;
+  }
+
+  function choose(file) {
+    chosenFile = file || null;
+    $("name").textContent = chosenFile
+      ? `${chosenFile.name} (${chosenFile.size.toLocaleString("vi-VN")} byte)`
+      : "Chưa chọn file";
+    $("link").replaceChildren();
+    setStatus(initialized ? "Đã sẵn sàng. Chọn xác nhận rồi chuyển file." : "Đang kết nối MCP App…");
+    updateButton();
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== parentWindow) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== "2.0") return;
+
+    if (Object.prototype.hasOwnProperty.call(message, "id")) {
+      const p = pending.get(message.id);
+      if (!p) return;
+      clearTimeout(p.timer);
+      pending.delete(message.id);
+      if (message.error) p.reject(new Error(message.error.message || "Lỗi MCP JSON-RPC"));
+      else p.resolve(message.result);
+      return;
+    }
+
+    if (message.method === "ui/resource-teardown" && Object.prototype.hasOwnProperty.call(message, "id")) {
+      post({id: message.id, result: {}});
+    }
+  });
+
+  async function initialize() {
+    try {
+      const answer = await request("ui/initialize", {
+        appInfo: {name: "aries-boardview-picker", version: "2.5.1"},
+        appCapabilities: {},
+        protocolVersion: "2026-01-26"
+      }, 20000);
+      if (!answer || !answer.protocolVersion) throw new Error("Host không xác nhận giao thức MCP Apps");
+      post({method: "ui/notifications/initialized"});
+      initialized = true;
+      setStatus("Đã kết nối MCP App. Hãy chọn file Boardview.");
+      updateButton();
+    } catch (err) {
+      setStatus("Không thể khởi tạo MCP App: " + String(err?.message || err));
+      console.error("Aries MCP initialization:", err);
+    }
+  }
+
+  $("local").addEventListener("change", (e) => choose(e.target.files?.[0] || null));
+  $("allow").addEventListener("change", updateButton);
+
+  $("library").addEventListener("click", async () => {
+    try {
+      if (!host || typeof host.selectFiles !== "function" ||
+          typeof host.getFileDownloadUrl !== "function") {
+        setStatus("ChatGPT chưa cung cấp quyền chọn file từ thư viện. Hãy dùng ô chọn file từ thiết bị.");
+        return;
+      }
+      const files = await host.selectFiles();
+      if (!files?.length) return;
+      const item = files[0];
+      const responseInfo = await host.getFileDownloadUrl({fileId: item.fileId});
+      const downloadUrl = responseInfo?.downloadUrl;
+      if (typeof downloadUrl !== "string") throw new Error("Không nhận được URL file.");
+      const response = await fetch(downloadUrl, {credentials: "omit"});
+      if (!response.ok) throw new Error("Tải file thất bại (HTTP " + response.status + ").");
+      const blob = await response.blob();
+      choose(new File([blob], item.fileName || item.name || "boardview.tvw"));
+    } catch (err) {
+      setStatus("Không chọn được file từ thư viện: " + String(err?.message || err));
+    }
+  });
+
+  function toBase64(buffer) {
+    const data = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < data.length; i += 8192)
+      binary += String.fromCharCode(...data.subarray(i, i + 8192));
+    return btoa(binary);
+  }
+
+  function unwrapResult(result) {
+    // FastMCP may return either structuredContent or text blocks.
+    let value = result?.structuredContent;
+    if (!value || typeof value !== "object" || (!value.status && !value.open_url)) {
+      value = result?.content?.find?.((part) => part?.type === "text")?.text;
+    }
+    if (typeof value === "string") {
+      try { value = JSON.parse(value); } catch (_) { return {status: "ERROR", reason: value}; }
+    }
+    // Some hosts nest structuredContent within "result".
+    if (value?.result && !value.status) value = value.result;
+    return value;
+  }
+
+  $("send").addEventListener("click", async () => {
+    const file = chosenFile;
+    if (!initialized || !file) return;
+    if (!$("allow").checked) { setStatus("Bạn cần đồng ý chuyển file trước."); return; }
+    if (!supported.test(file.name)) { setStatus("Định dạng file chưa được hỗ trợ."); return; }
+    if (!file.size || file.size > maxBytes) { setStatus("File phải lớn hơn 0 và không quá 3 MiB."); return; }
+
+    $("send").disabled = true;
+    $("link").replaceChildren();
+    setStatus("Đang chuyển file lên MCP Server…");
+    try {
+      const base64 = toBase64(await file.arrayBuffer());
+      // Standard MCP Apps UI -> host -> server call.
+      const result = await request("tools/call", {
+        name: "boardview_stage_file",
+        arguments: {
+          filename: file.name,
+          content_base64: base64,
+          confirmed: true
+        }
+      }, 90000);
+      if (result?.isError) throw new Error(result.content?.[0]?.text || "Công cụ báo lỗi.");
+      const data = unwrapResult(result);
+      if (data?.status !== "READY" || typeof data.open_url !== "string") {
+        throw new Error(data?.reason || data?.message || "Server chưa trả về liên kết hợp lệ.");
+      }
+      // Validate that a host response cannot become an arbitrary external link.
+      const url = new URL(data.open_url);
+      if (url.origin !== "https://datvietstr-source.github.io" ||
+          !url.pathname.startsWith("/BoardRipper-aries-bridge/") ||
+          !url.hash.startsWith("#aries_import=")) {
+        throw new Error("Liên kết Boardview không hợp lệ.");
+      }
+      const link = document.createElement("a");
+      link.className = "action";
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Mở Boardview đã chọn";
+      $("link").replaceChildren(link);
+      setStatus("Đã tạo liên kết một lần. Nhấn nút mở Boardview trong 5 phút.");
+    } catch (err) {
+      console.error("Aries Boardview stage:", err);
+      setStatus("Không chuyển được file: " + String(err?.message || err));
+    } finally {
+      updateButton();
+    }
+  });
+
+  initialize();
+})();
+</script>
+</body>
+</html>
