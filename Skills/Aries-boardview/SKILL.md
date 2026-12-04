@@ -56,3 +56,11 @@ and other binary/encrypted variants are NOT supported by this helper;
 do not classify them as supported merely by filename. A compatible
 external parser / permitted export is required. Never claim a decoded
 netlist unless produced by actually decoding the current file.
+
+
+## Optional visual engine (v1.6)
+When deployed with Thermetery backend, `boardview_formats_visual`, `boardview_inspect_visual`,
+and `boardview_render_visual` become available for supported TVW/FZ/GenCAD variants.
+Use `skills/boardview-visual-analysis/SKILL.md`. The original GenCAD helper remains separate.
+Do not conclude TVW/FZ work from extension alone; verify by parsing a real file.
+Tool output is a component-center coordinate map, not an exact pad trace diagram.
