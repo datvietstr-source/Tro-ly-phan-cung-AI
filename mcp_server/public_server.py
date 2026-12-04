@@ -3,9 +3,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.public_logic import inspect_inline
 from mcp_server.visual_engine import inspect as inspect_visual, render as render_visual
-```python
 from mcp_server.boardripper_bridge import read_bridge_selection
-```
 PUBLIC_APP = FastMCP(
     "Tro ly phan cung AI - public",
     stateless_http=True, json_response=True,
@@ -83,11 +81,7 @@ def boardview_render_visual(filename: str, content_base64: str, net: str = "",
     except Exception as exc:
         return {"status": "ERROR", "reason": type(exc).__name__ + ": " + str(exc)[:220]} 
         
-```python
 @PUBLIC_APP.tool()
 def boardripper_read_selected_pin(session_token: str) -> dict:
-    """Read selected BoardRipper component/pin/net by secret pairing token.
-    Selection is consumed once. It is not schematic verification.
-    """
+    """Read selected BoardRipper component, pin and net."""
     return read_bridge_selection(session_token, consume=True)
-```
