@@ -98,7 +98,14 @@ def aries_boardview_picker_resource() -> str:
     """Inline MCP App for choosing a Boardview file in ChatGPT."""
     return _AriesPath(__file__).with_name("boardview_picker.html").read_text(encoding="utf-8")
 
-@PUBLIC_APP.tool(meta={"ui": {"resourceUri": _ARIES_PICKER_URI}})
+@PUBLIC_APP.tool(
+    meta={
+        "ui": {
+            "resourceUri": _ARIES_PICKER_URI
+        },
+        "openai/outputTemplate": _ARIES_PICKER_URI
+    }
+)
 def boardview_choose_or_change() -> dict:
     """Show Boardview picker in ChatGPT when user asks to open, change or upload a Boardview.
     ChatGPT file library selection depends on client support. The viewer is BoardRipper Lite.
