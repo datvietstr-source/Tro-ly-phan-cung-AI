@@ -1,30 +1,24 @@
 """Public, zero-login MCP tools. No user/session persistence."""
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.public_logic import inspect_inline
+from mcp_server.visual_engine import inspect as inspect_visual, render as render_visual
 
 PUBLIC_APP = FastMCP(
     "Tro ly phan cung AI - public",
-    stateless_http=True,
-    json_response=True,
+    stateless_http=True, json_response=True,
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=[
-            "tro-ly-phan-cung-ai-mcp.onrender.com",
-            "tro-ly-phan-cung-ai-mcp.onrender.com:*",
-        ],
-        allowed_origins=[
-            "https://mcptest.io",
-            "https://chatgpt.com",
-            "https://tro-ly-phan-cung-ai-mcp.onrender.com",
-        ],
+        allowed_hosts=["tro-ly-phan-cung-ai-mcp.onrender.com",
+                       "tro-ly-phan-cung-ai-mcp.onrender.com:*",
+                       "localhost:*", "127.0.0.1:*"],
+        allowed_origins=["https://chatgpt.com", "https://mcptest.io",
+                         "https://tro-ly-phan-cung-ai-mcp.onrender.com"],
     ),
-    instructions=(
-        "Public read-only tools; no account required. "
-        "Boardview files are parsed in memory in a single request, not saved. "
-        "Never invent nets, pad coordinates or voltages. "
-        "For persistent authenticated Boardview tools connect /private/mcp."
-    ),
+    instructions=("Public read-only tools; no account required. "
+                  "Boardview files are parsed in memory in a single request, not saved. "
+                  "Never invent nets, pad coordinates or voltages. "
+                  "For persistent authenticated Boardview tools connect /private/mcp.")
 )
 
 @PUBLIC_APP.tool()
@@ -49,3 +43,40 @@ def boardview_inspect_inline(filename: str, content_base64: str,
     Client must provide base64 explicitly; chat attachments are not forwarded automatically.
     """
     return inspect_inline(filename, content_base64, operation, reference, pin, net)
+
+
+@PUBLIC_APP.tool()
+def boardview_formats_visual() -> dict:
+    """Supported parsers require installed Thermetery backend. Do not promise every TVW/FZ variant."""
+    from pathlib import Path
+    import os
+    base = os.getenv("ARIES_BOARDVIEW_LIB", "/opt/thermetery-boardview")
+    installed = Path(base, "src", "parsers", "boardview.py").is_file()
+    return {
+        "status": "OK" if installed else "ENGINE_NOT_INSTALLED",
+        "formats_if_backend_installed": [".tvw", ".fz", ".cad", ".brd", ".brd2", ".bv"],
+        "encrypted_fz": "unsupported without a separately authorized key; no public key upload",
+        "max_binary_bytes": 4194304,
+        "rendering": "component-center map, not board photograph or copper trace geometry",
+        "file_transfer": "base64 tool argument only; ChatGPT attachments are not automatically forwarded",
+    }
+
+@PUBLIC_APP.tool()
+def boardview_inspect_visual(filename: str, content_base64: str,
+                             net: str = "", reference: str = "") -> dict:
+    """Read TVW/FZ/GenCAD with available upstream parser; inspect exact net membership or component center."""
+    try:
+        return inspect_visual(filename, content_base64, net=net, reference=reference)
+    except Exception as exc:
+        return {"status": "ERROR", "reason": type(exc).__name__ + ": " + str(exc)[:220]}
+
+@PUBLIC_APP.tool()
+def boardview_render_visual(filename: str, content_base64: str, net: str = "",
+                            side: str = "TOP", size: int = 768):
+    """Return actual rendered PNG based on verified component centers. NO physical copper traces."""
+    try:
+        png, metadata = render_visual(filename, content_base64, net=net, side=side, size=size)
+        # FastMCP 1.x recognizes its Image return value and wraps as MCP image content.
+        return Image(data=png, format="png")
+    except Exception as exc:
+        return {"status": "ERROR", "reason": type(exc).__name__ + ": " + str(exc)[:220]}
