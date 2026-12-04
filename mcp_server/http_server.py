@@ -11,12 +11,11 @@ from starlette.responses import JSONResponse, PlainTextResponse, HTMLResponse, R
 from starlette.requests import Request
 from starlette.routing import Mount, Route
 from mcp_server.public_server import PUBLIC_APP
-```python
 from mcp_server.boardripper_bridge import (
-    bridge_preflight, bridge_create_session, bridge_publish_selection
+    bridge_preflight,
+bridge_create_session,
+bridge_publish_selection
 )
-```
-
 keys = ("ARIES_MCP_URL", "ARIES_OAUTH_ISSUER", "ARIES_OAUTH_JWKS_URL")
 present = [bool(os.getenv(k)) for k in keys]
 if any(present) and not all(present):
@@ -100,12 +99,10 @@ routes = [
     Route("/boardview", visual_upload_form, methods=["GET"]),
     Route("/boardview/render", visual_upload_render, methods=["POST"]),
     Route("/.well-known/openai-apps-challenge", domain_challenge, methods=["GET"]),
-  ```python
     Route("/bridge/session", bridge_preflight, methods=["OPTIONS"]),
     Route("/bridge/session", bridge_create_session, methods=["POST"]),
     Route("/bridge/selection", bridge_preflight, methods=["OPTIONS"]),
     Route("/bridge/selection", bridge_publish_selection, methods=["POST"]),
-```
 ]
 if PRIVATE_APP is not None:
     routes.append(Mount("/private", app=PRIVATE_APP.streamable_http_app()))
